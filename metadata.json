@@ -1,0 +1,6 @@
+{
+  "name": "SafarKo",
+  "description": "Premium motorcycle ride-hailing workspace and interactive simulation platform for Kabul, Afghanistan, with full Flutter mobile app source and Laravel 12 API architecture.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

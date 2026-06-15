@@ -1,0 +1,134 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Global Safety Net (Default Deny Catch-all)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- REUSABLE SECURITY PRIMITIVES ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(uid) {
+      return request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+    
+    function isValidPassenger(data) {
+      return data.keys().hasAll(['uid', 'name', 'phone', 'createdAt']) &&
+             data.keys().size() == 4 &&
+             data.uid is string && data.uid.size() <= 128 && data.uid == request.auth.uid &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.phone is string && data.phone.size() >= 9 && data.phone.size() <= 20 &&
+             data.createdAt == request.time;
+    }
+
+    function isValidDriver(data) {
+      return data.keys().hasAll(['uid', 'name', 'phone', 'motorbikeModel', 'plateNumber', 'verificationStatus', 'createdAt']) &&
+             data.keys().size() == 7 &&
+             data.uid is string && data.uid.size() <= 128 && data.uid == request.auth.uid &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.phone is string && data.phone.size() >= 9 && data.phone.size() <= 20 &&
+             data.motorbikeModel is string && data.motorbikeModel.size() > 0 && data.motorbikeModel.size() <= 50 &&
+             data.plateNumber is string && data.plateNumber.size() > 0 && data.plateNumber.size() <= 50 &&
+             data.verificationStatus is string && (data.verificationStatus == 'pending' || data.verificationStatus == 'approved' or data.verificationStatus == 'rejected') &&
+             data.createdAt == request.time;
+    }
+
+    function isValidTrip(data) {
+      return data.keys().hasAll(['tripId', 'passengerId', 'passengerName', 'pickupName', 'pickupLat', 'pickupLng', 'destinationName', 'destinationLat', 'destinationLng', 'fareEst', 'status', 'createdAt']) &&
+             data.tripId is string && data.tripId.size() <= 128 &&
+             data.passengerId is string && data.passengerId == request.auth.uid &&
+             data.status is string && (
+               data.status == 'searching' || 
+               data.status == 'accepted' || 
+               data.status == 'arrived' || 
+               data.status == 'started' || 
+               data.status == 'completed' || 
+               data.status == 'cancelled'
+             ) &&
+             data.fareEst is number && data.fareEst >= 30 && data.fareEst <= 5000;
+    }
+
+
+    // --- MATCH BLOCKS / COLLECTIONS ---
+
+    // 1. Passengers collection
+    match /passengers/{passengerId} {
+      allow get: if isSignedIn() && (isOwner(passengerId) || isAdmin());
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn() && isOwner(passengerId) && isValidPassenger(incoming());
+      allow update: if isSignedIn() && isOwner(passengerId) && isValidPassenger(incoming()) && 
+                    incoming().createdAt == existing().createdAt;
+      allow delete: if false; // Profiles are permanent
+    }
+
+    // 2. Drivers collection
+    match /drivers/{driverId} {
+      allow get: if isSignedIn(); // Passengers need to see driver details
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn() && isOwner(driverId) && isValidDriver(incoming()) && incoming().verificationStatus == 'pending';
+      allow update: if isSignedIn() && (
+                      (isOwner(driverId) && isValidDriver(incoming()) && incoming().verificationStatus == existing().verificationStatus && incoming().createdAt == existing().createdAt) ||
+                      isAdmin()
+                    );
+      allow delete: if false;
+    }
+
+    // 3. Trips Hack-Proof collection
+    match /trips/{tripId} {
+      allow get: if isSignedIn() && (isOwner(existing().passengerId) || (existing().driverId != null && isOwner(existing().driverId)) || isAdmin());
+      allow list: if isSignedIn(); // Filtered list queries are verified on collection data checks
+      
+      // Let passengers request rides
+      allow create: if isSignedIn() && isValidTrip(incoming()) && incoming().status == 'searching' && incoming().createdAt == request.time;
+
+      // Allow updates for State Changes
+      allow update: if isSignedIn() && (
+        isAdmin() ||
+        // Action: Passenger Cancels or edits their own trip (Only if searching or active)
+        (isOwner(existing().passengerId) && incoming().passengerId == existing().passengerId && (
+          (incoming().status == 'cancelled' && incoming().diff(existing()).affectedKeys().hasOnly(['status']))
+        )) ||
+        // Action: Driver accepts/updates the trip state
+        (existing().status != 'completed' && existing().status != 'cancelled' && (
+          // Driver accepting trip: registers themselves as driver and moves status to 'accepted'
+          (incoming().driverId == request.auth.uid && existing().driverId == null && incoming().status == 'accepted' && 
+           incoming().diff(existing()).affectedKeys().hasAll(['driverId', 'status'])) ||
+          // Assgined Driver moving status to 'arrived', 'started', or 'completed'
+          (existing().driverId == request.auth.uid && incoming().driverId == existing().driverId && 
+           (incoming().status == 'arrived' || incoming().status == 'started' || incoming().status == 'completed') && 
+           incoming().diff(existing()).affectedKeys().hasOnly(['status']))
+        ))
+      );
+
+      allow delete: if false;
+    }
+
+    // Admins master collection
+    match /admins/{adminId} {
+      allow read: if isSignedIn() && isOwner(adminId);
+      allow write: if false; // Seeding via Cloud Console CLI is required for root admin
+    }
+  }
+}

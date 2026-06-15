@@ -1,0 +1,67 @@
+{
+  "entities": {
+    "passenger": {
+      "title": "Passenger Profile",
+      "description": "Passenger profiles registered in the app with phone verification",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "The unique Firebase Auth identifier of the passenger" },
+        "name": { "type": "string", "description": "Full name of the passenger" },
+        "phone": { "type": "string", "description": "Verified Afghan mobile number" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Date and time when the profile was registered" }
+      },
+      "required": ["uid", "name", "phone", "createdAt"]
+    },
+    "driver": {
+      "title": "Driver Profile",
+      "description": "Verified motorcycle driver profile and details",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "The unique Firebase Auth identifier of the driver" },
+        "name": { "type": "string", "description": "Full name of the driver" },
+        "phone": { "type": "string", "description": "Verified Afghan mobile number of the driver" },
+        "motorbikeModel": { "type": "string", "description": "Model of the motorcycle (e.g. Pamir 125)" },
+        "plateNumber": { "type": "string", "description": "License plate number of the motorcycle (e.g. KBL-7291-PR)" },
+        "verificationStatus": { "type": "string", "enum": ["pending", "approved", "rejected"], "description": "The administrative approval state" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Registry date" }
+      },
+      "required": ["uid", "name", "phone", "motorbikeModel", "plateNumber", "verificationStatus", "createdAt"]
+    },
+    "trip": {
+      "title": "Ride Trip",
+      "description": "Ride hailing trip requests and active locations",
+      "type": "object",
+      "properties": {
+        "tripId": { "type": "string", "description": "Unique identifier of the trip" },
+        "passengerId": { "type": "string", "description": "The passenger UID" },
+        "passengerName": { "type": "string", "description": "Optimized display name of user cached" },
+        "driverId": { "type": "string", "description": "The driver UID when assigned, nullable" },
+        "pickupName": { "type": "string", "description": "Human readable pickup address" },
+        "pickupLat": { "type": "number", "description": "Latitude of coordinate" },
+        "pickupLng": { "type": "number", "description": "Longitude of coordinate" },
+        "destinationName": { "type": "string", "description": "Destination address" },
+        "destinationLat": { "type": "number", "description": "Latitude of destination coordinate" },
+        "destinationLng": { "type": "number", "description": "Longitude" },
+        "fareEst": { "type": "number", "description": "Fare in AFN" },
+        "status": { "type": "string", "enum": ["searching", "accepted", "arrived", "started", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tripId", "passengerId", "pickupName", "pickupLat", "pickupLng", "destinationName", "destinationLat", "destinationLng", "fareEst", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/passengers/{passengerId}": {
+      "schema": "passenger",
+      "description": "Passenger client document profiles"
+    },
+    "/drivers/{driverId}": {
+      "schema": "driver",
+      "description": "Motorcycle driver registry documents"
+    },
+    "/trips/{tripId}": {
+      "schema": "trip",
+      "description": "Active in-progress and historic ride records in Kabul"
+    }
+  }
+}
